@@ -3,7 +3,7 @@ package net.folleach.daintegrate.configurations;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import net.folleach.daintegrate.DonationAlertsIntegrate;
-import net.folleach.daintegrate.ITransformer;
+import net.folleach.daintegrate.transformers.ITransformer;
 import org.yaml.snakeyaml.Yaml;
 
 import java.util.LinkedHashMap;
@@ -30,6 +30,14 @@ public class YamlSettingsTransformer implements ITransformer<String, SettingsDto
                     continue;
                 replaceHashMap(sensitive.properties);
             }
+        }
+        // assign temporary id that helps identify triggers with same name
+        // maybe it can be saved to the file
+        for (var trigger : result.triggers) {
+            if (trigger == null)
+                continue;
+            if (trigger.id == null || trigger.id.isEmpty())
+                trigger.id = TriggerIdGenerator.generate();
         }
         return result;
     }

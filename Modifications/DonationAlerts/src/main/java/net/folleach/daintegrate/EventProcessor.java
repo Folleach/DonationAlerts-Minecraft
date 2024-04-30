@@ -14,13 +14,18 @@ import java.util.stream.Stream;
 public class EventProcessor implements IListener<ReadOnlyDonationAlertsEvent> {
     private long currentTime = 0;
     private final Lock lock = new ReentrantLock();
+    private final IListener<String> log;
     private TreeMap<Long, ArrayList<ScheduledHandler>> queue = new TreeMap<>();
+
+    public EventProcessor(IListener<String> log) {
+        this.log = log;
+    }
 
     @Override
     public void onValue(ReadOnlyDonationAlertsEvent value) {
         var timeSnapshot = currentTime;
         getSenseTrigger(value).forEach(trigger -> {
-            System.out.println("Activate trigger: " + trigger.name);
+            log.onValue("activate trigger: " + trigger.name + " (" + trigger.id + ")");
             for (var handler : trigger.handlers) {
                 if (handler.delay > 0)
                 {

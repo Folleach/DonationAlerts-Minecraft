@@ -2,7 +2,8 @@ package net.folleach.daintegrate.configurations.sources;
 
 import net.folleach.daintegrate.Constants;
 import net.folleach.daintegrate.IConfigurationSource;
-import net.folleach.daintegrate.ITransformer;
+import net.folleach.daintegrate.None;
+import net.folleach.daintegrate.transformers.ITransformer;
 import net.folleach.daintegrate.configurations.*;
 import net.folleach.daintegrate.handlers.MessageHandlerProperties;
 import net.folleach.daintegrate.listeners.IListener;
@@ -18,11 +19,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 
 import static java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY;
 import static java.nio.file.StandardWatchEventKinds.OVERFLOW;
 
-public class FileConfigurationSource implements IConfigurationSource {
+public class FileConfigurationSource implements IConfigurationSource, IConfigurationSavable {
     private final String path;
     private final String watchedFileName;
     private final WatchService watcher;
@@ -53,9 +55,9 @@ public class FileConfigurationSource implements IConfigurationSource {
         this.transformer = transformer;
         this.log = log;
         var cp = Paths.get(path);
-        createIfNotExists(path, file);
         this.path = cp.toString();
         watchedFileName = file;
+        createIfNotExists(path, file);
         watcher = FileSystems.getDefault().newWatchService();
         cp.register(watcher, ENTRY_MODIFY);
         this.listeners = listeners;
@@ -72,44 +74,33 @@ public class FileConfigurationSource implements IConfigurationSource {
                 throw new RuntimeException(e);
             }
 
-            try {
-                var alwaysProperties = new PropertiesDto();
-                var handlerMessageProperties = new PropertiesDto();
-                alwaysProperties.type = Constants.ModId + "/sensitive/always";
-                var always = new SensitivePropertiesDto();
-                always.properties = alwaysProperties;
-                var trigger = new TriggerDto();
+            var alwaysProperties = new PropertiesDto();
+            var handlerMessageProperties = new PropertiesDto();
+            alwaysProperties.type = Constants.ModId + "/sensitive/always";
+            var always = new SensitivePropertiesDto();
+            always.properties = alwaysProperties;
+            var trigger = new TriggerDto();
 
-                var messageProps = new MessageHandlerProperties();
-                messageProps.message = "Hello! This is an example message for all events from Donation Alerts";
-                handlerMessageProperties.type = Constants.ModId + "/handler/message";
-                handlerMessageProperties.value = messageProps;
-                var message = new HandlerPropertiesDto();
-                message.properties = handlerMessageProperties;
-                trigger.sensitives = new SensitivePropertiesDto[1];
-                trigger.sensitives[0] = always;
-                trigger.isActive = true;
-                trigger.name = "default";
-                trigger.description = "example trigger, check " + Constants.GuideToConfiguration + " to learn how to set up this";
-                trigger.handlers = new HandlerPropertiesDto[1];
-                trigger.handlers[0] = message;
+            var messageProps = new MessageHandlerProperties();
+            messageProps.message = "Hello! This is an example message for all events from Donation Alerts";
+            handlerMessageProperties.type = Constants.ModId + "/handler/message";
+            handlerMessageProperties.value = messageProps;
+            var message = new HandlerPropertiesDto();
+            message.properties = handlerMessageProperties;
+            trigger.sensitives = new SensitivePropertiesDto[1];
+            trigger.sensitives[0] = always;
+            trigger.isActive = true;
+            trigger.name = "default";
+            trigger.id = TriggerIdGenerator.generate();
+            trigger.description = "example trigger, check " + Constants.GuideToConfiguration + " to learn how to set up this";
+            trigger.handlers = new HandlerPropertiesDto[1];
+            trigger.handlers[0] = message;
 
-                var defaultSettings = new SettingsDto();
-                defaultSettings.triggers = new TriggerDto[1];
-                defaultSettings.triggers[0] = trigger;
+            var defaultSettings = new SettingsDto();
+            defaultSettings.triggers = new TriggerDto[1];
+            defaultSettings.triggers[0] = trigger;
 
-                var options = new DumperOptions();
-                options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-                var representer = new Representer(options);
-                representer.addClassTag(SettingsDto.class, Tag.MAP);
-                representer.addClassTag(MessageHandlerProperties.class, Tag.MAP);
-                var yaml = new Yaml(representer, options);
-                PrintWriter writer = new PrintWriter(fileHandle, StandardCharsets.UTF_8);
-                writer.print(yaml.dump(defaultSettings));
-                writer.close();
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
+            save(defaultSettings);
         }
     }
 
@@ -119,9 +110,9 @@ public class FileConfigurationSource implements IConfigurationSource {
     }
 
     @Override
-    public void startListening() {
+    public CompletableFuture<Boolean> startListening() {
         if (pooling)
-            return;
+            return CompletableFuture.completedFuture(true);
         pooling = true;
         tryUpdate();
         thread = new Thread(() -> {
@@ -140,6 +131,7 @@ public class FileConfigurationSource implements IConfigurationSource {
                         tryUpdate();
                     }
                 } catch (InterruptedException e) {
+                    log.onValue("failed to watch config file: " + e.getMessage());
                     throw new RuntimeException(e);
                 }
                 finally {
@@ -149,6 +141,7 @@ public class FileConfigurationSource implements IConfigurationSource {
             }
         });
         thread.start();
+        return CompletableFuture.completedFuture(true);
     }
 
     private void tryUpdate() {
@@ -187,5 +180,26 @@ public class FileConfigurationSource implements IConfigurationSource {
 
     public SettingsDto getCurrent() {
         return current;
+    }
+
+    @Override
+    public boolean save(SettingsDto dto) {
+        var fileHandle = new File(path, watchedFileName);
+        var options = new DumperOptions();
+        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
+        var representer = new Representer(options);
+        representer.addClassTag(SettingsDto.class, Tag.MAP);
+        representer.addClassTag(MessageHandlerProperties.class, Tag.MAP);
+        var yaml = new Yaml(representer, options);
+        PrintWriter writer;
+        try {
+            writer = new PrintWriter(fileHandle, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log.onValue("failed to save settings, " + e);
+            return false;
+        }
+        writer.print(yaml.dump(dto));
+        writer.close();
+        return true;
     }
 }

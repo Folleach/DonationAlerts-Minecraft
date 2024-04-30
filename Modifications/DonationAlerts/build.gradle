@@ -15,13 +15,18 @@ dependencies {
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.8.1'
 
     implementation('com.google.code.gson:gson:2.8.0')
+    implementation('com.squareup.okhttp3:okhttp')
     implementation('io.socket:socket.io-client:0.8.1')
     implementation('org.yaml:snakeyaml:2.1')
+    implementation('org.kurento:kurento-jsonrpc-server:7.0.0');
+    implementation('org.kurento:kurento-jsonrpc-client:7.0.0')
 
     addtojar 'com.google.code.gson:gson:2.8.0'
     addtojar 'io.socket:socket.io-client:0.8.1'
     addtojar 'org.yaml:snakeyaml:2.1'
-
+    addtojar 'com.squareup.okhttp3:okhttp'
+    addtojar 'org.kurento:kurento-jsonrpc-server:7.0.0'
+    addtojar 'org.kurento:kurento-jsonrpc-client:7.0.0'
 }
 
 test {
