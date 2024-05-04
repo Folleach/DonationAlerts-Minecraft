@@ -54,4 +54,35 @@ public class FieldwiseTest {
                         "{\"type\":\"test/handler/message\",\"value\":{\"message\":\"well...\"}}"));
         Assertions.assertEquals(((MessageHandlerProperties)settings.triggers[0].handlers[1].properties.value).message, "well...");
     }
+
+    @Test
+    void triggerElementShouldSupportObjectSet() {
+        var settings = new SettingsDto();
+        var result = FieldWiseApplier.apply(settings,
+                FieldWiseSet.make(
+                        "/triggers/0/",
+                        "{" +
+                                "\"name\":\"some\"," +
+                                "\"id\": \"not set\"," +
+                                "\"description\":\"it's desc\"," +
+                                "\"isActive\":true" +
+                                "}")
+        );
+        Assertions.assertTrue(result);
+        Assertions.assertEquals(settings.triggers[0].name, "some");
+    }
+
+    @Test
+    void deleteOperation() {
+        var settings = new SettingsDto();
+        settings.triggers = new TriggerDto[2];
+        settings.triggers[0] = new TriggerDto();
+        settings.triggers[0].name = "first";
+        settings.triggers[1] = new TriggerDto();
+        settings.triggers[1].name = "second";
+        FieldWiseApplier.apply(settings, FieldWiseSet.make("/triggers/delete-0", ""));
+
+        Assertions.assertEquals(settings.triggers.length, 1);
+        Assertions.assertEquals(settings.triggers[0].name, "second");
+    }
 }

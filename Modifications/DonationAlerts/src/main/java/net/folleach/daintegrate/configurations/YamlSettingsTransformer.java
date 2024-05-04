@@ -20,11 +20,15 @@ public class YamlSettingsTransformer implements ITransformer<String, SettingsDto
         for (var trigger : result.triggers) {
             if (trigger == null)
                 continue;
+            if (trigger.handlers == null)
+                continue;
             for (var handler : trigger.handlers) {
                 if (handler == null)
                     continue;
                 replaceHashMap(handler.properties);
             }
+            if (trigger.sensitives == null)
+                continue;
             for (var sensitive : trigger.sensitives) {
                 if (sensitive == null)
                     continue;
