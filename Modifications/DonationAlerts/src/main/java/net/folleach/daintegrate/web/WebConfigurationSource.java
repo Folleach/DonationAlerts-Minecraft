@@ -43,7 +43,7 @@ public class WebConfigurationSource implements IConfigurationSource {
                 rpc.send(RpcMethodName.Join, new JoinRequest("minecraft", sessionId, token));
             }
             if (value.getStateEnum() == StateEnum.Established) {
-                rpc.send(RpcMethodName.SettingsUpdate, value);
+                rpc.send(RpcMethodName.SettingsUpdate, original.getCurrent());
                 rpc.send(RpcMethodName.ModInfoUpdate, DonationAlertsIntegrate.generateModInfo());
             }
         }, RpcState.class);

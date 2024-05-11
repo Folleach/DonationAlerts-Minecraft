@@ -91,7 +91,7 @@ public class RpcClient {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 client.connect();
-                return Optional.of(status);
+                return Optional.of(RpcClientStatus.Connected);
             } catch (IOException | RuntimeException e) {
                 log.onValue("failed to connect to the web config: " + e.getMessage());
                 return Optional.of(status);
