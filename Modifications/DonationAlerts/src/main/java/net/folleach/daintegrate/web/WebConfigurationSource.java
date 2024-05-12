@@ -13,6 +13,7 @@ import net.folleach.daintegrate.web.models.ConfirmSessionRequest;
 import net.folleach.daintegrate.web.models.ConfirmSessionResponse;
 import net.folleach.daintegrate.web.models.CreateSessionResponse;
 import net.folleach.daintegrate.web.rpcmodels.*;
+import net.folleach.dontaionalerts.ReadOnlyDonationAlertsEvent;
 
 import java.net.URISyntaxException;
 import java.util.Optional;
@@ -23,6 +24,7 @@ public class WebConfigurationSource implements IConfigurationSource {
     private final IListener<String> log;
     private final WebClient web = new WebClient(DonationAlertsIntegrate.WebConfigUrl);
     private final RpcClient rpc;
+    private StateEnum state = StateEnum.Undefined;
     private String sessionId = null;
     private String token = null;
     private boolean initialized = false;
@@ -37,59 +39,19 @@ public class WebConfigurationSource implements IConfigurationSource {
                 initialized = false;
             log.onValue("change web config status to: " + value.toString());
         }, log);
-        rpc.setHandler(RpcMethodName.State, value -> {
-            log.onValue("change state to: " + value.state);
-            if (value.getStateEnum() == StateEnum.ReadyToInit) {
-                rpc.send(RpcMethodName.Join, new JoinRequest("minecraft", sessionId, token));
-            }
-            if (value.getStateEnum() == StateEnum.Established) {
-                rpc.send(RpcMethodName.SettingsUpdate, original.getCurrent());
-                rpc.send(RpcMethodName.ModInfoUpdate, DonationAlertsIntegrate.generateModInfo());
-            }
-        }, RpcState.class);
-        rpc.setHandler(RpcMethodName.SettingsRequest, value -> {
-            CompletableFuture.runAsync(() -> {
-                if (!connected)
-                    return;
-                rpc.send(RpcMethodName.SettingsUpdate, original.getCurrent());
-            });
-        }, None.class);
-        rpc.setHandler(RpcMethodName.ModInfoRequest, value -> {
-            CompletableFuture.runAsync(() -> {
-                if (!connected)
-                    return;
-                rpc.send(RpcMethodName.ModInfoUpdate, DonationAlertsIntegrate.generateModInfo());
-            });
-        }, None.class);
-        rpc.setHandler(RpcMethodName.SettingsFieldwiseSet, value -> {
-            var settings = original.getCurrent();
-            var result = FieldWiseApplier.apply(settings, value);
-            if (!result)
-            {
-                log.onValue("[fieldwise] fail to edit field: " + value.context);
-                return;
-            }
-            log.onValue("[fieldwise] successfully edited field: " + value.context);
-            original.save(settings);
-        }, FieldWiseSet.class);
-        rpc.setHandler(RpcMethodName.AutocompleteRequest, value -> {
-            var autocomplete = DonationAlertsIntegrate.getAutocomplete(value.autocompleteId);
-            if (autocomplete == null)
-                return;
-            // be aware: only string currently supported
-            var result = autocomplete.complete(value.input);
-            var response = new AutocompleteResponse();
-            response.requestId = value.requestId;
-            response.completions = (String[]) result;
-            rpc.send(RpcMethodName.AutocompleteResponse, response);
-        }, AutocompleteRequest.class);
+        rpc.setHandler(RpcMethodName.State, this::setRpcState, RpcState.class);
+        rpc.setHandler(RpcMethodName.SettingsRequest, this::settingsRequest, None.class);
+        rpc.setHandler(RpcMethodName.ModInfoRequest, this::modInfoRequest, None.class);
+        rpc.setHandler(RpcMethodName.SettingsFieldwiseSet, this::fieldwiseSet, FieldWiseSet.class);
+        rpc.setHandler(RpcMethodName.AutocompleteRequest, this::autocomplete, AutocompleteRequest.class);
+        rpc.setHandler(RpcMethodName.TriggerExecuteRequest, this::executeTrigger, TriggerExecuteRequest.class);
         rpc.setHandler("hello", value -> log.onValue("recv message: " + value.message), HelloResponse.class);
         original.addListener(value -> CompletableFuture.runAsync(() -> {
             if (!connected)
                 return;
             // note: level 1
             // this object requires for remove web field from settings,
-            // because it has minecraft token that should identify only one minecraft client
+            // because this field has minecraft token that should identify only one minecraft client (secret)
             var dto = new SettingsDto();
             dto.disableWelcomeMessage = value.disableWelcomeMessage;
             dto.disableSettingsUpdateMessage = value.disableSettingsUpdateMessage;
@@ -165,5 +127,68 @@ public class WebConfigurationSource implements IConfigurationSource {
 
     private CompletableFuture<Optional<RpcClientStatus>> connect() {
         return rpc.connect();
+    }
+
+    // rpc handlers
+    private void executeTrigger(TriggerExecuteRequest request) {
+        if (request.event == null)
+            return;
+        var mod = DonationAlertsIntegrate.Instance;
+        DonationAlertsIntegrate
+                .getTriggers()
+                .filter(trigger -> trigger.id.equals(request.id))
+                .forEach(trigger -> mod.execute(new ReadOnlyDonationAlertsEvent(request.event), trigger));
+    }
+
+    private void autocomplete(AutocompleteRequest value) {
+        var autocomplete = DonationAlertsIntegrate.getAutocomplete(value.autocompleteId);
+        if (autocomplete == null)
+            return;
+        // be aware: only string currently supported
+        var result = autocomplete.complete(value.input);
+        var response = new AutocompleteResponse();
+        response.requestId = value.requestId;
+        response.completions = (String[]) result;
+        rpc.send(RpcMethodName.AutocompleteResponse, response);
+    }
+
+    private void modInfoRequest(None value) {
+        CompletableFuture.runAsync(() -> {
+            if (!connected)
+                return;
+            rpc.send(RpcMethodName.ModInfoUpdate, DonationAlertsIntegrate.generateModInfo());
+        });
+    }
+
+    private void settingsRequest(None value) {
+        CompletableFuture.runAsync(() -> {
+            if (!connected || state != StateEnum.Established)
+                return;
+            rpc.send(RpcMethodName.SettingsUpdate, original.getCurrent());
+        });
+    }
+
+    private void fieldwiseSet(FieldWiseSet value) {
+        var settings = original.getCurrent();
+        var result = FieldWiseApplier.apply(settings, value);
+        if (!result)
+        {
+            log.onValue("[fieldwise] fail to edit field: " + value.context);
+            return;
+        }
+        log.onValue("[fieldwise] successfully edited field: " + value.context);
+        original.save(settings);
+    }
+
+    private void setRpcState(RpcState value) {
+        log.onValue("change state to: " + value.state);
+        state = value.getStateEnum();
+        if (value.getStateEnum() == StateEnum.ReadyToInit) {
+            rpc.send(RpcMethodName.Join, new JoinRequest("minecraft", sessionId, token));
+        }
+        if (value.getStateEnum() == StateEnum.Established) {
+            rpc.send(RpcMethodName.SettingsUpdate, original.getCurrent());
+            rpc.send(RpcMethodName.ModInfoUpdate, DonationAlertsIntegrate.generateModInfo());
+        }
     }
 }

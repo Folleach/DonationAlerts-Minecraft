@@ -1,6 +1,7 @@
 package net.folleach.daintegrate.configurations.sources;
 
 import net.folleach.daintegrate.Constants;
+import net.folleach.daintegrate.DonationAlertsIntegrate;
 import net.folleach.daintegrate.IConfigurationSource;
 import net.folleach.daintegrate.None;
 import net.folleach.daintegrate.transformers.ITransformer;
@@ -57,7 +58,6 @@ public class FileConfigurationSource implements IConfigurationSource, IConfigura
         var cp = Paths.get(path);
         this.path = cp.toString();
         watchedFileName = file;
-        createIfNotExists(path, file);
         watcher = FileSystems.getDefault().newWatchService();
         cp.register(watcher, ENTRY_MODIFY);
         this.listeners = listeners;
@@ -114,6 +114,7 @@ public class FileConfigurationSource implements IConfigurationSource, IConfigura
         if (pooling)
             return CompletableFuture.completedFuture(true);
         pooling = true;
+        createIfNotExists(path, watchedFileName);
         tryUpdate();
         thread = new Thread(() -> {
             while (pooling) {
@@ -185,11 +186,8 @@ public class FileConfigurationSource implements IConfigurationSource, IConfigura
     @Override
     public boolean save(SettingsDto dto) {
         var fileHandle = new File(path, watchedFileName);
-        var options = new DumperOptions();
-        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-        var representer = new Representer(options);
-        representer.addClassTag(SettingsDto.class, Tag.MAP);
-        representer.addClassTag(MessageHandlerProperties.class, Tag.MAP);
+        var representer = DonationAlertsIntegrate.Instance.getRepresenter();
+        var options = DonationAlertsIntegrate.Instance.getDumperOptions();
         var yaml = new Yaml(representer, options);
         PrintWriter writer;
         try {

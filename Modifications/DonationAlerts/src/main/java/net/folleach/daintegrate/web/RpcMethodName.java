@@ -11,4 +11,6 @@ public class RpcMethodName {
 
     public static final String AutocompleteRequest = "autocomplete/request";
     public static final String AutocompleteResponse = "autocomplete/response";
+
+    public static final String TriggerExecuteRequest = "triggers/execute";
 }

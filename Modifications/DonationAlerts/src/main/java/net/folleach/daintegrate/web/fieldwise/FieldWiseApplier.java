@@ -1,11 +1,10 @@
 package net.folleach.daintegrate.web.fieldwise;
 
-import net.folleach.daintegrate.configurations.PropertiesDto;
-import net.folleach.daintegrate.configurations.SettingsDto;
-import net.folleach.daintegrate.configurations.TriggerDto;
+import net.folleach.daintegrate.configurations.*;
 import net.folleach.daintegrate.transformers.ITransformer;
 import net.folleach.daintegrate.transformers.PropertiesDtoTransformer;
 import net.folleach.daintegrate.transformers.TriggerDtoTransformer;
+import net.folleach.daintegrate.transformers.UniversalTransformer;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
@@ -18,10 +17,13 @@ public class FieldWiseApplier {
 
     static {
         formats.put(boolean.class, Boolean::parseBoolean);
+        formats.put(int.class, Integer::parseInt);
         formats.put(String.class, value -> value);
 
         transformers.put(PropertiesDto.class, new PropertiesDtoTransformer());
         transformers.put(TriggerDto.class, new TriggerDtoTransformer());
+        transformers.put(HandlerPropertiesDto.class, new UniversalTransformer<>(HandlerPropertiesDto.class));
+        transformers.put(SensitivePropertiesDto.class, new UniversalTransformer<>(SensitivePropertiesDto.class));
     }
 
     public static boolean apply(SettingsDto settings, FieldWiseSet fieldWise) {
@@ -100,18 +102,16 @@ public class FieldWiseApplier {
             }
             var nestedInstance = field.get(instance);
             if (nestedInstance == null) {
-                if (context.get(0).isEmpty()) {
-                    var transform = transformers.get(type);
-                    if (transform != null) {
-                        field.set(instance, transform.transform(value));
-                        return true;
-                    }
-                    return false;
+                nestedInstance = type.getDeclaredConstructor().newInstance();
+                field.set(instance, nestedInstance);
+            }
+            if (context.get(0).isEmpty()) {
+                var transform = transformers.get(type);
+                if (transform != null) {
+                    field.set(instance, transform.transform(value));
+                    return true;
                 }
-                else {
-                    nestedInstance = type.getDeclaredConstructor().newInstance();
-                    field.set(instance, nestedInstance);
-                }
+                return false;
             }
             return recursiveApply(context, value, nestedInstance, type);
         } catch (NoSuchFieldException

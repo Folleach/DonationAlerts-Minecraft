@@ -29,8 +29,8 @@ public class DonationAlertsEvent {
     public String Currency;
     @SerializedName("message")
     public String Message;
-    @SerializedName("date_created")
-    public Date DateCreated;
+//    @SerializedName("date_created")
+//    public Date DateCreated;
     @SerializedName("emotes")
     public String Emotes;
     @SerializedName("ap_id")
@@ -38,3 +38,4 @@ public class DonationAlertsEvent {
     @SerializedName("_is_test_alert")
     public boolean IsTest;
 }
+

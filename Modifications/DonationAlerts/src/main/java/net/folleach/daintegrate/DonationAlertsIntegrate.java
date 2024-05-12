@@ -1,6 +1,7 @@
 package net.folleach.daintegrate;
 
 import net.folleach.daintegrate.autocompete.IAutocomplete;
+import net.folleach.daintegrate.configurations.SettingsDto;
 import net.folleach.daintegrate.configurations.TriggerDto;
 import net.folleach.daintegrate.descriptors.HandlerDescriptor;
 import net.folleach.daintegrate.descriptors.PropertiesDescriptor;
@@ -9,7 +10,11 @@ import net.folleach.daintegrate.listeners.IListener;
 import net.folleach.daintegrate.sensitives.ISensitive;
 import net.folleach.daintegrate.web.models.info.*;
 import net.folleach.dontaionalerts.ReadOnlyDonationAlertsEvent;
+import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.nodes.Tag;
+import org.yaml.snakeyaml.representer.Representer;
 
+import java.lang.reflect.ParameterizedType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -17,7 +22,7 @@ import java.util.Iterator;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
-public class DonationAlertsIntegrate {
+public class DonationAlertsIntegrate implements IEventExecutor {
     public static final DonationAlertsIntegrate Instance = new DonationAlertsIntegrate();
     public static final String WebConfigUrl = "http://localhost:5039";
     public static final String WebConfigWs = "ws://localhost:5039/ws";
@@ -30,9 +35,17 @@ public class DonationAlertsIntegrate {
     private ArrayList<IListener<ReadOnlyDonationAlertsEvent>> listeners = new ArrayList<>();
     private IConfigurationSource fileConfigurationSource;
     private IConfigurationSource webConfigurationSource;
+    private IEventExecutor executor;
+
+    private final DumperOptions dumperOptions;
+    private final Representer representer;
 
     public DonationAlertsIntegrate()
     {
+        dumperOptions = new DumperOptions();
+        dumperOptions.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
+        representer = new Representer(dumperOptions);
+        representer.addClassTag(SettingsDto.class, Tag.MAP);
     }
 
     public static IModuleConfiguration configure(String modId, String modUrl) {
@@ -43,12 +56,14 @@ public class DonationAlertsIntegrate {
         var descriptor = new PropertiesDescriptor<T>(handler, new EntityId(module, handler.getImplementationId(), "handler"), autocomplete);
         Instance.entities.put(descriptor.getUniqueId(), descriptor);
         Instance.handlers.put(descriptor.getUniqueId(), new HandlerDescriptor(handler, descriptor));
+        Instance.representer.addClassTag((Class<?>) ((ParameterizedType) handler.getClass().getGenericInterfaces()[0]).getActualTypeArguments()[0], Tag.MAP);
     }
 
     static <T extends ISensitive> void registerSensitive(T sensitive, SubModule module, HashMap<String, String> autocomplete) {
         var descriptor = new PropertiesDescriptor<T>(sensitive, new EntityId(module, sensitive.getImplementationId(), "sensitive"), autocomplete);
         Instance.entities.put(descriptor.getUniqueId(), descriptor);
         Instance.sensitives.put(descriptor.getUniqueId(), new SensitiveDescriptor(sensitive, descriptor));
+        Instance.representer.addClassTag((Class<?>) ((ParameterizedType) sensitive.getClass().getGenericInterfaces()[0]).getActualTypeArguments()[0], Tag.MAP);
     }
 
     static <T> void registerAutocomplete(String id, IAutocomplete<T> autocomplete) {
@@ -144,7 +159,25 @@ public class DonationAlertsIntegrate {
         return null;
     }
 
+    public void setExecutor(IEventExecutor executor) {
+        this.executor = executor;
+    }
+
+    @Override
+    public void execute(ReadOnlyDonationAlertsEvent event, TriggerDto trigger) {
+        executor.execute(event, trigger);
+    }
+
     void updateTriggers(TriggerDto[] triggers) {
         this.triggers = triggers;
+    }
+
+    // yaml
+    public Representer getRepresenter() {
+        return representer;
+    }
+
+    public DumperOptions getDumperOptions() {
+        return dumperOptions;
     }
 }

@@ -1,8 +1,11 @@
 package net.folleach.daintegrate.fabric;
 
+import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.context.CommandContextBuilder;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -10,6 +13,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketSender;
+import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.folleach.daintegrate.*;
 import net.folleach.daintegrate.autocompete.CommandAutocomplete;
 import net.folleach.daintegrate.handlers.CommandHandlerProperties;
@@ -18,8 +22,13 @@ import net.folleach.daintegrate.web.WebClient;
 import net.folleach.daintegrate.web.models.CreateSessionResponse;
 import net.folleach.dontaionalerts.DonationAlertsClient;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientCommandSource;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.command.CommandSource;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
@@ -51,7 +60,7 @@ public class ClientEntryPoint implements ClientModInitializer {
 
         DonationAlertsIntegrate.configure(Constants.ModId, Constants.ModUrl)
                 .registerHandler(new MessageHandler(), null)
-                .registerHandler(new CommandHandler(), c -> c.addAutocomplete(new CommandAutocomplete(), "command"));
+                .registerHandler(new CommandHandler(), c -> c.addAutocomplete(new FabricCommandAutocomplete(), "command"));
 
         configurationSource.addListener(settings -> {
             var player = MinecraftClient.getInstance().player;
@@ -66,6 +75,7 @@ public class ClientEntryPoint implements ClientModInitializer {
         });
 
         var eventProcessor = new EventProcessor(LOGGER::info);
+        DonationAlertsIntegrate.Instance.setExecutor(eventProcessor);
         var listener = new DonationAlertsEventListener(eventProcessor);
         try {
             client = new DonationAlertsClient(Constants.DonationAlertsEventServer, listener);
