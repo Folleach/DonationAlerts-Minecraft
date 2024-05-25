@@ -5,6 +5,7 @@ public class TriggerDto {
     public String id;
     public String description;
     public boolean isActive;
+    public String pending;
     public SensitivePropertiesDto[] sensitives;
     public HandlerPropertiesDto[] handlers;
 }
