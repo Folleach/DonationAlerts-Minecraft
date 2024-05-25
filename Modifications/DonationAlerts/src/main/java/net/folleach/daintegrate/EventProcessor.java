@@ -11,36 +11,45 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
-public class EventProcessor implements IListener<ReadOnlyDonationAlertsEvent> {
+public class EventProcessor implements IListener<ReadOnlyDonationAlertsEvent>, IEventExecutor {
     private long currentTime = 0;
     private final Lock lock = new ReentrantLock();
+    private final IListener<String> log;
     private TreeMap<Long, ArrayList<ScheduledHandler>> queue = new TreeMap<>();
+
+    public EventProcessor(IListener<String> log) {
+        this.log = log;
+    }
 
     @Override
     public void onValue(ReadOnlyDonationAlertsEvent value) {
-        var timeSnapshot = currentTime;
         getSenseTrigger(value).forEach(trigger -> {
-            System.out.println("Activate trigger: " + trigger.name);
-            for (var handler : trigger.handlers) {
-                if (handler.delay > 0)
-                {
-                    lock.lock();
-                    try {
-                        var scheduled = timeSnapshot + handler.delay;
-                        var array = queue.get(scheduled);
-                        if (array == null)
-                            array = new ArrayList<>();
-                        array.add(new ScheduledHandler(value, handler));
-                        queue.put(scheduled, array);
-                        continue;
-                    }
-                    finally {
-                        lock.unlock();
-                    }
-                }
-                execute(value, handler);
-            }
+            log.onValue("activate trigger: " + trigger.name + " (" + trigger.id + ")");
+            execute(value, trigger);
         });
+    }
+
+    public void execute(ReadOnlyDonationAlertsEvent event, TriggerDto trigger) {
+        var timeSnapshot = currentTime;
+        for (var handler : trigger.handlers) {
+            if (handler.delay > 0)
+            {
+                lock.lock();
+                try {
+                    var scheduled = timeSnapshot + handler.delay;
+                    var array = queue.get(scheduled);
+                    if (array == null)
+                        array = new ArrayList<>();
+                    array.add(new ScheduledHandler(event, handler));
+                    queue.put(scheduled, array);
+                    continue;
+                }
+                finally {
+                    lock.unlock();
+                }
+            }
+            execute(event, handler);
+        }
     }
 
     private Stream<TriggerDto> getSenseTrigger(ReadOnlyDonationAlertsEvent event) {

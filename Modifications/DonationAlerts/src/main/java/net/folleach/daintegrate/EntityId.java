@@ -1,36 +1,30 @@
 package net.folleach.daintegrate;
 
 public class EntityId {
-    private final String modId;
     private final String entityId;
     private final String subsystem;
-    private final String modUrl;
+    private final SubModule module;
 
-    public EntityId(String modId, String entityId, String subsystem, String modUrl) {
+    public EntityId(SubModule module, String entityId, String subsystem) {
 
-        this.modId = modId;
+        this.module = module;
         this.entityId = entityId;
         this.subsystem = subsystem;
-        this.modUrl = modUrl;
-    }
-
-    public String getModUrl() {
-        return modUrl;
     }
 
     public String getEntityId() {
         return entityId;
     }
 
-    public String getModId() {
-        return modId;
-    }
-
     public String getSubsystem() {
         return subsystem;
     }
 
+    public SubModule getModule() {
+        return module;
+    }
+
     public String getUniqueId() {
-        return modId + "/" + subsystem + "/" + entityId;
+        return module.id() + "/" + subsystem + "/" + entityId;
     }
 }

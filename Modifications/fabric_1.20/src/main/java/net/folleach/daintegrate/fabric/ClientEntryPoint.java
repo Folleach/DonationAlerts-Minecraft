@@ -1,25 +1,34 @@
 package net.folleach.daintegrate.fabric;
 
+import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.context.CommandContextBuilder;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketSender;
-import net.folleach.daintegrate.Constants;
-import net.folleach.daintegrate.DonationAlertsIntegrate;
-import net.folleach.daintegrate.DonationAlertsIntegrateFactory;
-import net.folleach.daintegrate.EventProcessor;
-import net.folleach.daintegrate.configurations.sources.FileConfigurationSource;
+import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
+import net.folleach.daintegrate.*;
+import net.folleach.daintegrate.autocompete.CommandAutocomplete;
+import net.folleach.daintegrate.handlers.CommandHandlerProperties;
 import net.folleach.daintegrate.listeners.DonationAlertsEventListener;
+import net.folleach.daintegrate.web.WebClient;
+import net.folleach.daintegrate.web.models.CreateSessionResponse;
 import net.folleach.dontaionalerts.DonationAlertsClient;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientCommandSource;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.command.CommandSource;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
@@ -34,7 +43,7 @@ import java.nio.charset.StandardCharsets;
 
 public class ClientEntryPoint implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger(Constants.ModId);
-    private static FileConfigurationSource configurationSource = null;
+    private static ConfigurationSourceCollection configurationSource = null;
     private DonationAlertsClient client;
 
     @Override
@@ -45,13 +54,13 @@ public class ClientEntryPoint implements ClientModInitializer {
                     "donation-alerts-integrate",
                     "settings.yaml",
                     LOGGER::info);
-        } catch (IOException e) {
+        } catch (IOException | URISyntaxException e) {
             LOGGER.error("failed to initialize donation-alerts-integrate", e);
         }
 
         DonationAlertsIntegrate.configure(Constants.ModId, Constants.ModUrl)
-                .registerHandler(new MessageHandler())
-                .registerHandler(new CommandHandler());
+                .registerHandler(new MessageHandler(), null)
+                .registerHandler(new CommandHandler(), c -> c.addAutocomplete(new FabricCommandAutocomplete(), "command"));
 
         configurationSource.addListener(settings -> {
             var player = MinecraftClient.getInstance().player;
@@ -65,7 +74,8 @@ public class ClientEntryPoint implements ClientModInitializer {
             );
         });
 
-        var eventProcessor = new EventProcessor();
+        var eventProcessor = new EventProcessor(LOGGER::info);
+        DonationAlertsIntegrate.Instance.setExecutor(eventProcessor);
         var listener = new DonationAlertsEventListener(eventProcessor);
         try {
             client = new DonationAlertsClient(Constants.DonationAlertsEventServer, listener);
@@ -94,24 +104,45 @@ public class ClientEntryPoint implements ClientModInitializer {
     }
 
     private void registerCommands(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-        dispatcher.register(ClientCommandManager.literal("da")
-                .then(ClientCommandManager.literal("set")
+        dispatcher.register(ClientCommandManager
+                .literal("da")
+                .then(ClientCommandManager
+                        .literal("set")
                         .executes(this::setCommand)
                 )
-                .then(ClientCommandManager.literal("connect")
+                .then(ClientCommandManager
+                        .literal("connect")
                         .executes(this::connectCommand)
                 )
-                .then(ClientCommandManager.literal("disconnect")
+                .then(ClientCommandManager
+                        .literal("confirm")
+                        .then(ClientCommandManager
+                                .argument("code", StringArgumentType.greedyString())
+                                .executes(this::confirmCommand)
+                        )
+                )
+                .then(ClientCommandManager
+                        .literal("disconnect")
                         .executes(this::disconnectCommand)
                 )
-                .then(ClientCommandManager.literal("status")
+                .then(ClientCommandManager
+                        .literal("status")
                         .executes(this::statusCommand)
+                )
+                .then(ClientCommandManager
+                        .literal("edit")
+                        .executes(this::editCommand)
                 )
         );
     }
 
     private int statusCommand(CommandContext<FabricClientCommandSource> context) {
-        context.getSource().getPlayer().sendMessage(getPrefix().append(client.getConnected() ? "Connected" : "Not connected"));
+        var player = context.getSource().getPlayer();
+        player.sendMessage(getPrefix().append("================================"));
+        player.sendMessage(getPrefix().append("DonationAlerts: ").append(client.getConnected() ? "connected" : "not connected"));
+        player.sendMessage(getPrefix().append("Web config: ").append(configurationSource.webConfigurationSource.isConnected() ? "connected" : "not connected"));
+        player.sendMessage(getPrefix().append("Triggers count: ").append("" + configurationSource.fileConfigurationSource.getCurrent().triggers.length));
+        player.sendMessage(getPrefix().append("================================"));
         return 0;
     }
 
@@ -144,6 +175,38 @@ public class ClientEntryPoint implements ClientModInitializer {
             context.getSource().getPlayer().sendMessage(getPrefix().append("Successfully connected"));
         else
             context.getSource().getPlayer().sendMessage(getPrefix().append("Failed to connect :(").formatted(Formatting.DARK_RED));
+        return 0;
+    }
+
+    private int confirmCommand(CommandContext<FabricClientCommandSource> context) {
+        var code = StringArgumentType.getString(context, "code");
+        configurationSource.webConfigurationSource.confirm(code)
+                .thenApply(e -> {
+                    if (e)
+                        context.getSource().getPlayer().sendMessage(getPrefix().append("Successfully connected"));
+                    else
+                        context.getSource().getPlayer().sendMessage(getPrefix().append("Failed to connect :(").formatted(Formatting.DARK_RED));
+                    return e;
+                });
+        return 0;
+    }
+
+    public int editCommand(CommandContext<FabricClientCommandSource> context) {
+        configurationSource.webConfigurationSource.startListening()
+                .thenApply(e -> {
+                    if (e == null || !e) {
+                        context.getSource().getPlayer().sendMessage(getPrefix().append("failed to make session, check logs for more info").formatted(Formatting.DARK_RED));
+                        return e;
+                    }
+                    var sessionId = configurationSource.webConfigurationSource.getSessionId();
+                    context.getSource().getPlayer().sendMessage(getPrefix()
+                            .append(Text.literal("open "))
+                            .append(Text.literal("this page")
+                                    .setStyle(Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, DonationAlertsIntegrate.WebConfigUrl + "/confirm?id=" + sessionId)))
+                                    .formatted(Formatting.DARK_AQUA)
+                            ).append(Text.literal(" to set up modification")));
+                    return true;
+                });
         return 0;
     }
 
@@ -182,24 +245,17 @@ public class ClientEntryPoint implements ClientModInitializer {
 
     private static void sendWelcomeMessage(ClientPlayerEntity player) {
         player.sendMessage(getPrefix()
-                .append("Settings stored in ")
+                .append("Set up mod with ")
                 .append(Text
-                        .literal("donation-alerts-integrate/settings.yaml")
-                        .formatted(Formatting.GRAY)
-                )
-                .append(Text.literal(". "))
-                .append(Text.literal("Click to open")
+                        .literal("file")
                         .setStyle(Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_FILE, "donation-alerts-integrate/settings.yaml")))
-                        .formatted(Formatting.AQUA)
+                        .formatted(Formatting.DARK_AQUA)
                 )
-        );
-        player.sendMessage(getPrefix()
-                .append("Click ")
-                .append(Text.literal("here")
-                        .setStyle(Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, Constants.GuideToConfiguration)))
-                        .formatted(Formatting.AQUA)
+                .append(Text.literal(" or "))
+                .append(Text.literal("web")
+                        .setStyle(Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/da edit")))
+                        .formatted(Formatting.DARK_AQUA)
                 )
-                .append(" to open manual")
         );
     }
 
