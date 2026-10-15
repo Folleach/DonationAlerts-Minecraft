@@ -1,0 +1,24 @@
+{
+    "name": "DonationAlerts-Minecraft",
+    "image": "mcr.microsoft.com/devcontainers/java:1-17-bookworm",
+    "mounts": [
+        "source=donationalerts-minecraft-gradle,target=/home/vscode/.gradle,type=volume"
+    ],
+    "remoteUser": "vscode",
+    "postCreateCommand": "bash .devcontainer/setup.sh",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "vscjava.vscode-java-pack",
+                "vscjava.vscode-gradle"
+            ]
+        }
+    },
+    "forwardPorts": [17846],
+    "portsAttributes": {
+        "17846": {
+            "label": "DonationAlerts OAuth callback",
+            "onAutoForward": "silent"
+        }
+    }
+}
