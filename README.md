@@ -4,9 +4,10 @@ A modification that allows you to receive events from **DonationAlerts**
 
 Supports:
 - Donation
-- Twitch Bits
-- Twitch Points
-- Subscriptions to YouTube and Twitch
+
+> Since the move to the official DonationAlerts API (OAuth + Centrifugo), only donations are delivered.
+> The API has no events for Twitch Bits, Twitch Points or YouTube/Twitch subscriptions,
+> so the `subscribe`, `twitch/bits` and `twitch/points` sensitives are kept for compatibility but no longer activate.
 
 Allows to:
 - Send message to the chat
@@ -16,26 +17,48 @@ You can download this from: [Modrinth](https://modrinth.com/mod/donation-alerts-
 
 ## Setup
 
-### Setup your token
+### Create your DonationAlerts application
 
-There are several ways to set your token here.
+The mod uses the official [DonationAlerts API](https://www.donationalerts.com/apidoc),
+which requires an OAuth application. Every player creates their own one, it takes a minute:
+
+1. Open [DonationAlerts → Applications](https://www.donationalerts.com/application/clients) and create a new application
+2. Set the redirect URL to
+   ```
+   http://localhost:17846/daintegrate/callback
+   ```
+3. Save it, you get a **Client ID** (digits) and a **Client secret**
+
+### Set the application in the mod
 
 #### With minecraft command
 
-1. Copy the token to the clipboard from DonationAlerts service
-2. Execute command in your minecraft chat
+1. Copy the **Client ID** to the clipboard and execute in your minecraft chat
    ```
    /da set
    ```
-   **NO NEED** to insert a token into the chat! The token will be taken from your clipboard.
+2. Copy the **Client secret** to the clipboard and execute `/da set` again
+
+**NO NEED** to insert anything into the chat! The values are taken from your clipboard.
+You can also copy both at once, separated by a space: `<client id> <client secret>`.
 
 #### With file
 
-1. Open the file  
-   Windows: `C:\Users\<your user>\.donation-alerts-token`  
-   Linux: `~/.donation-alerts-token`
-2. Paste your token to the file
+1. Open (or create) the file  
+   Windows: `C:\Users\<your user>\.donation-alerts-oauth`  
+   Linux/macOS: `~/.donation-alerts-oauth`
+2. Write
+   ```properties
+   client_id=12345
+   client_secret=your-client-secret
+   ```
 3. Save
+
+If you registered another redirect URL, add it as `redirect_uri=...` to the same file
+(it must point to `localhost` or `127.0.0.1` with a free port).
+
+The mod stores the access and refresh tokens in this file too, keep it private.
+The old widget token (`~/.donation-alerts-token`) is no longer used.
 
 ### Connect to the Donation Alerts
 
@@ -43,6 +66,9 @@ To connect to Donation Alerts, use the command in Minecraft
 ```
 /da connect
 ```
+The first time, a browser page opens: log in to DonationAlerts and allow access.
+After that the mod remembers the authorization and `/da connect` connects right away.
+If the connection drops, the mod reconnects automatically.
 
 To check connection status you can use command
 ```
@@ -117,8 +143,9 @@ The DonationAlertsIntegrate provides multiple sensitive
 | ----------------------------------- | ------------------------------- |
 | `daintegrate/sensitive/always`      | Activates for any event         |
 | `daintegrate/sensitive/donate`      | Activates for specific donation |
-| `daintegrate/sensitive/subscribe`   | Activates for subscribe         |
-| `daintegrate/sensitive/twitch/bits` | Activates for specific bits     |
+| `daintegrate/sensitive/subscribe`   | Activates for subscribe (not delivered by the official API) |
+| `daintegrate/sensitive/twitch/bits` | Activates for specific bits (not delivered by the official API) |
+| `daintegrate/sensitive/twitch/points` | Activates for specific points (not delivered by the official API) |
 
 #### Always
 
@@ -340,7 +367,8 @@ If you want to contribute, you can:
 8. Create `DonationAlertsClient`
    ```java
    var listener = new DonationAlertsEventListener(new EventProcessor(), DonationAlertsIntegrate.getEventListeners());
-   var client = new DonationAlertsClient(Constants.DonationAlertsEventServer, listener);
+   var store = new OAuthCredentialsStore(Path.of(System.getProperty("user.home"), Constants.CredentialsFileName));
+   var client = new DonationAlertsClient(store, listener, statusMessage -> { }, urlToOpenInBrowser -> { });
    ```
 9. Call `cfgSource.startListening()` as late as possible.  
    For start watcher on the config file
@@ -349,5 +377,5 @@ If you want to contribute, you can:
 
 ## Required and used:
 MinecraftForge: https://github.com/MinecraftForge/MinecraftForge  
-Socket.io: https://github.com/socketio/socket.io-client-java  
-JSON-java: https://github.com/stleary/JSON-java  
+DonationAlerts API: https://www.donationalerts.com/apidoc  
+Gson: https://github.com/google/gson  
